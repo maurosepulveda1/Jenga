@@ -1,0 +1,1161 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Jenga 3D Pro</title>
+  <style>
+    :root {
+      --bg-top: #261d17;
+      --bg-bottom: #120d0a;
+      --panel: rgba(25, 19, 15, 0.34);
+      --panel-hover: rgba(25, 19, 15, 0.78);
+      --panel-border: rgba(255, 224, 185, 0.14);
+      --text: rgba(247, 239, 230, 0.88);
+      --muted: rgba(203, 187, 167, 0.8);
+      --accent: #e09f5a;
+      --ok: #57c485;
+      --warn: #f0b44c;
+      --danger: #e85d5d;
+    }
+
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 25%, var(--bg-top), var(--bg-bottom));
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    #canvas-wrap {
+      position: fixed;
+      inset: 0;
+    }
+
+    #fallback-notice {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: 440px;
+      width: calc(100% - 32px);
+      background: rgba(25, 19, 15, 0.92);
+      border: 1px solid var(--danger);
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      display: none;
+      z-index: 40;
+    }
+
+    #fallback-notice.show {
+      display: block;
+    }
+
+    /* HUD semitransparente cuando se juega para priorizar la torre */
+    .hud-top,
+    .dock-bottom,
+    .badge-status {
+      transition: opacity 0.22s ease, transform 0.22s ease, background-color 0.22s ease;
+    }
+
+    body.playing .hud-top,
+    body.playing .dock-bottom,
+    body.playing .badge-status {
+      opacity: 0.42;
+    }
+
+    body.playing .hud-top:hover,
+    body.playing .dock-bottom:hover,
+    body.playing .badge-status:hover,
+    body.playing .hud-top:focus-within,
+    body.playing .dock-bottom:focus-within {
+      opacity: 0.95;
+    }
+
+    /* Cuando dock-hidden está activo: ocultar HUD superior, estado y botones inferiores excepto Subir a la cima */
+    body.dock-hidden .hud-top .stats,
+    body.dock-hidden .hud-top .stability-box,
+    body.dock-hidden .hud-top .controls-top > button:not(#btn-toggle-dock),
+    body.dock-hidden .badge-status,
+    body.dock-hidden .dock-bottom > :not(#btn-place-top) {
+      opacity: 0 !important;
+      pointer-events: none !important;
+      visibility: hidden !important;
+    }
+
+    body.dock-hidden .hud-top {
+      background: transparent;
+    }
+
+    body.dock-hidden .hud-top .controls-top {
+      background: transparent;
+      border-color: transparent;
+      box-shadow: none;
+      backdrop-filter: none;
+      padding: 0;
+    }
+
+    body.dock-hidden .dock-bottom {
+      background: transparent;
+      pointer-events: none;
+      opacity: 1 !important;
+      transform: translateX(-50%);
+    }
+
+    body.dock-hidden #btn-place-top {
+      pointer-events: auto !important;
+      opacity: 1 !important;
+      visibility: visible !important;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud-top {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(8px);
+      border-radius: 12px;
+      padding: 8px 11px;
+      pointer-events: auto;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.25);
+      transition: background-color 0.2s ease;
+    }
+
+    .card:hover {
+      background: var(--panel-hover);
+    }
+
+    .stats {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      font-size: 12px;
+    }
+
+    .stat strong {
+      display: block;
+      font-size: 16px;
+      color: var(--accent);
+    }
+
+    .stability-box {
+      min-width: 225px;
+      font-size: 11px;
+    }
+
+    .bar-wrap {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.14);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 5px 0;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 100%;
+      background: var(--ok);
+      transition: width 0.12s linear, background-color 0.15s ease;
+    }
+
+    .meta-line {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      gap: 8px;
+    }
+
+    .controls-top {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: 1px solid var(--panel-border);
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.08s ease, background 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.22);
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    button.active {
+      background: var(--accent);
+      color: #1c120b;
+      border-color: transparent;
+    }
+
+    button.primary {
+      background: var(--ok);
+      color: #0e1d14;
+      border-color: transparent;
+    }
+
+    button:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .dock-bottom {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      max-width: calc(100% - 24px);
+      z-index: 10;
+    }
+
+    .zoom-group {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      background: rgba(0, 0, 0, 0.22);
+      padding: 2px;
+      border-radius: 10px;
+      border: 1px solid var(--panel-border);
+    }
+
+    .badge-status {
+      position: fixed;
+      bottom: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--panel);
+      border: 1px solid var(--panel-border);
+      border-radius: 999px;
+      padding: 5px 13px;
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      z-index: 10;
+      backdrop-filter: blur(6px);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 30;
+      padding: 16px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal {
+      width: min(440px, 100%);
+      background: #1d1510;
+      border: 1px solid var(--panel-border);
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal h2 {
+      margin: 0 0 8px;
+      font-size: 22px;
+      color: var(--accent);
+    }
+
+    .modal p {
+      margin: 0 0 14px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 14px;
+    }
+
+    .cause-box {
+      background: rgba(232, 93, 93, 0.14);
+      border: 1px solid rgba(232, 93, 93, 0.45);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      color: #ffd6d6;
+    }
+  </style>
+</head>
+<body class="playing dock-hidden">
+  <div id="canvas-wrap"></div>
+
+  <div id="fallback-notice">
+    <h3 style="margin:0 0 8px;color:var(--accent);">No se pudo iniciar Three.js / WebGL</h3>
+    <p id="fallback-msg" style="margin:0 0 14px;font-size:13px;color:var(--muted);">
+      Revisa tu conexión a internet (para cargar Three.js desde CDN) o la aceleración por hardware del navegador.
+    </p>
+    <button onclick="location.reload()" class="primary">Reintentar</button>
+  </div>
+
+  <div class="hud-top">
+    <div class="card stats">
+      <div class="stat">
+        <span class="meta-line">Piezas</span>
+        <strong id="ui-score">0</strong>
+      </div>
+      <div class="stat">
+        <span class="meta-line">Récord</span>
+        <strong id="ui-best">0</strong>
+      </div>
+      <div class="stat">
+        <span class="meta-line">Turno</span>
+        <strong id="ui-turn">Libre</strong>
+      </div>
+    </div>
+
+    <div class="card stability-box">
+      <div class="meta-line">
+        <span id="ui-phase">Asentando torre...</span>
+        <span id="ui-stability-pct">100%</span>
+      </div>
+      <div class="bar-wrap">
+        <div class="bar-fill" id="ui-stability-bar"></div>
+      </div>
+      <div class="meta-line">
+        <span id="ui-angle">Ángulo: 0.0° / 14.0°</span>
+        <span id="ui-weak">Piso débil: -</span>
+      </div>
+    </div>
+
+    <div class="card controls-top">
+      <button id="btn-mode-select" class="active">Sacar</button>
+      <button id="btn-mode-cam">Cámara</button>
+      <button id="btn-toggle-dock" title="Mostrar u ocultar controles y HUD">Controles: OFF</button>
+      <button id="btn-play-mode">Modo: Libre</button>
+      <button id="btn-reset">Reiniciar</button>
+    </div>
+  </div>
+
+  <div class="badge-status" id="ui-status">
+    Arrastra el fondo para girar · Toca un bloque (no de la fila superior)
+  </div>
+
+  <div class="dock-bottom" id="dock-bottom">
+    <button id="btn-pull" disabled>⬅️ Jalar</button>
+    <button id="btn-push" disabled>Empujar ➡️</button>
+    <button id="btn-slot-prev" disabled>◀ Ranura</button>
+    <button id="btn-slot-next" disabled>Ranura ▶</button>
+    <button id="btn-place-top" class="primary" disabled>⬆️ Subir a la cima</button>
+    <div class="zoom-group" aria-label="Controles de zoom">
+      <button id="btn-zoom-in" title="Acercar cámara">🔍 +</button>
+      <button id="btn-zoom-out" title="Alejar cámara">🔍 -</button>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="modal-gameover">
+    <div class="modal">
+      <h2>¡La torre cayó!</h2>
+      <p id="modal-summary">Piezas colocadas: 0</p>
+      <div class="cause-box" id="modal-cause">Causa del colapso</div>
+      <button id="btn-modal-restart" class="primary" style="width:100%;">Jugar de nuevo</button>
+    </div>
+  </div>
+
+  <script>
+    (function loadThreeWithFallback() {
+      const cdns = [
+        'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js',
+        'https://unpkg.com/three@0.128.0/build/three.min.js',
+        'https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'
+      ];
+
+      function showError(msg) {
+        const box = document.getElementById('fallback-notice');
+        const txt = document.getElementById('fallback-msg');
+        if (txt) txt.textContent = msg;
+        if (box) box.classList.add('show');
+      }
+
+      function tryLoad(idx) {
+        if (window.THREE) {
+          startGame();
+          return;
+        }
+        if (idx >= cdns.length) {
+          showError('No se pudo cargar Three.js desde ningún CDN. Verifica tu conexión a internet o bloqueadores de scripts.');
+          return;
+        }
+        const s = document.createElement('script');
+        s.src = cdns[idx];
+        s.onload = () => {
+          if (window.THREE) startGame();
+          else tryLoad(idx + 1);
+        };
+        s.onerror = () => tryLoad(idx + 1);
+        document.head.appendChild(s);
+      }
+
+      function startGame() {
+        const BLOCK_LEN = 3.0;
+        const BLOCK_W = 1.0;
+        const BLOCK_H = 0.6;
+        const SLOT_STEP = 1.02;
+        const INITIAL_LEVELS = 18;
+        const TABLE_Y = 0;
+
+        const WARMUP_FRAMES = 45;
+        const HYSTERESIS_FRAMES = 6;
+        const BASE_CRITICAL_DEG = 14.0;
+        const GRAVITY = 26.0;
+
+        const state = {
+          mode: 'select',
+          dockVisible: false,
+          twoPlayers: false,
+          turnPlayer: 1,
+          score: 0,
+          best: Number(localStorage.getItem('jenga3d_best') || 0),
+          selectedId: null,
+          topSlotIndex: 1,
+          collapsed: false,
+          collapseReason: '',
+          warmupFrames: WARMUP_FRAMES,
+          failStreak: 0,
+          weakLevel: -1,
+          currentAngleDeg: 0,
+          criticalAngleDeg: BASE_CRITICAL_DEG,
+          stabilityPct: 100
+        };
+
+        const wrap = document.getElementById('canvas-wrap');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x18120e, 0.022);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 200);
+        let renderer;
+        try {
+          renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+        } catch (err) {
+          showError('WebGL no está disponible en este navegador o dispositivo.');
+          return;
+        }
+
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        wrap.appendChild(renderer.domElement);
+
+        renderer.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          showError('Se perdió el contexto WebGL. Recarga la página para restaurar la torre.');
+        });
+
+        const hemi = new THREE.HemisphereLight(0xfff1dc, 0x3b281c, 0.95);
+        scene.add(hemi);
+
+        const dirLight = new THREE.DirectionalLight(0xffe6c2, 1.2);
+        dirLight.position.set(11, 22, 13);
+        dirLight.castShadow = true;
+        dirLight.shadow.mapSize.set(1024, 1024);
+        dirLight.shadow.camera.near = 2;
+        dirLight.shadow.camera.far = 65;
+        const d = 14;
+        dirLight.shadow.camera.left = -d;
+        dirLight.shadow.camera.right = d;
+        dirLight.shadow.camera.top = d;
+        dirLight.shadow.camera.bottom = -d;
+        scene.add(dirLight);
+
+        function makeWoodTexture(baseHex, grainHex) {
+          const c = document.createElement('canvas');
+          c.width = 256;
+          c.height = 256;
+          const ctx = c.getContext('2d');
+          ctx.fillStyle = baseHex;
+          ctx.fillRect(0, 0, 256, 256);
+          ctx.strokeStyle = grainHex;
+          ctx.globalAlpha = 0.25;
+          for (let i = 0; i < 42; i++) {
+            ctx.beginPath();
+            const y = (i / 42) * 256;
+            ctx.moveTo(0, y);
+            ctx.bezierCurveTo(85, y + Math.sin(i) * 8, 170, y - Math.cos(i) * 8, 256, y);
+            ctx.stroke();
+          }
+          const tex = new THREE.CanvasTexture(c);
+          tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+          return tex;
+        }
+
+        const tableTex = makeWoodTexture('#3a271c', '#1e120b');
+        const tableMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(11, 11.4, 0.8, 48),
+          new THREE.MeshStandardMaterial({
+            map: tableTex,
+            roughness: 0.72,
+            metalness: 0.05,
+            transparent: true,
+            opacity: 0.35
+          })
+        );
+        tableMesh.position.y = TABLE_Y - 0.4;
+        tableMesh.receiveShadow = true;
+        scene.add(tableMesh);
+
+        const ghostGeo = new THREE.BoxGeometry(BLOCK_LEN, BLOCK_H, BLOCK_W);
+        const ghostMat = new THREE.MeshBasicMaterial({
+          color: 0x57c485,
+          transparent: true,
+          opacity: 0.36
+        });
+        const ghostMesh = new THREE.Mesh(ghostGeo, ghostMat);
+        ghostMesh.visible = false;
+        scene.add(ghostMesh);
+
+        const camOrbit = {
+          theta: 0.75,
+          phi: 1.08,
+          radius: 17.5,
+          targetY: 5.4
+        };
+
+        function updateCamera() {
+          const sinPhi = Math.sin(camOrbit.phi);
+          camera.position.set(
+            camOrbit.radius * sinPhi * Math.sin(camOrbit.theta),
+            camOrbit.targetY + camOrbit.radius * Math.cos(camOrbit.phi),
+            camOrbit.radius * sinPhi * Math.cos(camOrbit.theta)
+          );
+          camera.lookAt(0, camOrbit.targetY, 0);
+        }
+        updateCamera();
+
+        function adjustZoom(delta) {
+          camOrbit.radius = Math.max(8.5, Math.min(32, camOrbit.radius + delta));
+          updateCamera();
+        }
+
+        let blocks = [];
+        let nextBlockId = 1;
+        const woodPalette = ['#c9965f', '#be8952', '#d3a36d', '#b8824c'];
+
+        function createBlock(level, slot, slideOffset = 0) {
+          const even = level % 2 === 0;
+          const tex = makeWoodTexture(woodPalette[(level + slot) % woodPalette.length], '#7c5027');
+          const mat = new THREE.MeshStandardMaterial({
+            map: tex,
+            roughness: 0.65,
+            metalness: 0.04,
+            emissive: new THREE.Color(0x000000)
+          });
+          const geo = new THREE.BoxGeometry(BLOCK_LEN, BLOCK_H, BLOCK_W);
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+
+          const block = {
+            id: nextBlockId++,
+            level,
+            slot,
+            even,
+            slideOffset,
+            mesh,
+            removed: false,
+            falling: false,
+            vy: 0,
+            vx: 0,
+            vz: 0,
+            rx: (Math.random() - 0.5) * 0.02,
+            rz: (Math.random() - 0.5) * 0.02
+          };
+
+          syncBlockTransform(block);
+          scene.add(mesh);
+          blocks.push(block);
+          return block;
+        }
+
+        function getTopLevelIndex() {
+          let maxLvl = 0;
+          for (const b of blocks) {
+            if (!b.removed && !b.falling && b.level > maxLvl) maxLvl = b.level;
+          }
+          return maxLvl;
+        }
+
+        function syncBlockTransform(b) {
+          const y = TABLE_Y + b.level * BLOCK_H + BLOCK_H * 0.5;
+          const slotCoord = (b.slot - 1) * SLOT_STEP;
+          if (b.even) {
+            b.mesh.rotation.set(0, 0, 0);
+            b.mesh.position.set(b.slideOffset, y, slotCoord);
+          } else {
+            b.mesh.rotation.set(0, Math.PI * 0.5, 0);
+            b.mesh.position.set(slotCoord, y, b.slideOffset);
+          }
+        }
+
+        function clearTower() {
+          for (const b of blocks) scene.remove(b.mesh);
+          blocks = [];
+          nextBlockId = 1;
+        }
+
+        function buildTower() {
+          clearTower();
+          for (let lvl = 0; lvl < INITIAL_LEVELS; lvl++) {
+            for (let slot = 0; slot < 3; slot++) {
+              createBlock(lvl, slot, 0);
+            }
+          }
+          state.score = 0;
+          state.turnPlayer = 1;
+          state.selectedId = null;
+          state.collapsed = false;
+          state.collapseReason = '';
+          state.warmupFrames = WARMUP_FRAMES;
+          state.failStreak = 0;
+          state.weakLevel = -1;
+          state.currentAngleDeg = 0;
+          state.criticalAngleDeg = BASE_CRITICAL_DEG;
+          state.stabilityPct = 100;
+          document.body.classList.add('playing');
+          document.body.classList.toggle('dock-hidden', !state.dockVisible);
+          camOrbit.targetY = 5.4;
+          updateCamera();
+          updateHUD();
+        }
+
+        function evaluateStructure() {
+          const topLvl = getTopLevelIndex();
+          const activeBlocks = blocks.filter(b => !b.removed && !b.falling);
+
+          const byLevel = new Map();
+          for (const b of activeBlocks) {
+            if (!byLevel.has(b.level)) byLevel.set(b.level, []);
+            byLevel.get(b.level).push(b);
+          }
+
+          let cumMass = 0;
+          let cumX = 0;
+          let cumZ = 0;
+
+          let maxRisk = 0;
+          let weakestLevel = -1;
+          let worstAngle = 0;
+          let worstCrit = BASE_CRITICAL_DEG;
+
+          const topBlocksCount = (byLevel.get(topLvl) || []).length;
+          const isTopIncomplete = topBlocksCount < 3;
+          const effectiveTopLvl = topBlocksCount >= 3 ? topLvl : Math.max(0, topLvl - 1);
+
+          for (let lvl = topLvl; lvl >= 0; lvl--) {
+            const lvlBlocks = byLevel.get(lvl) || [];
+            const even = lvl % 2 === 0;
+
+            if (lvlBlocks.length === 0 && lvl < topLvl) {
+              return {
+                failed: true,
+                failLevel: lvl,
+                reason: `Gravedad: el piso ${lvl + 1} quedó sin bloques y no soporta la torre superior.`
+              };
+            }
+
+            // Parche mínimo: no castigar ni evaluar colapso en el piso superior incompleto (1-2 piezas, ej. fila 19+)
+            if (lvl === topLvl && isTopIncomplete) {
+              continue;
+            }
+
+            const supportingBlocks = lvlBlocks.filter(b => Math.abs(b.slideOffset) < 1.25);
+
+            if (supportingBlocks.length === 0 && lvl < topLvl && state.warmupFrames <= 0 && !state.collapsed) {
+              state.failStreak += 1;
+              if (state.failStreak >= HYSTERESIS_FRAMES) {
+                return {
+                  failed: true,
+                  failLevel: lvl,
+                  reason: `Gravedad: el piso ${lvl + 1} ya no tiene bloques bajo el eje de carga.`
+                };
+              }
+            }
+
+            if (supportingBlocks.length === 1 && lvl < topLvl) {
+              const onlySlot = supportingBlocks[0].slot;
+              if (onlySlot === 0 || onlySlot === 2) {
+                state.weakLevel = lvl;
+                state.stabilityPct = Math.min(state.stabilityPct, 18);
+                if (state.warmupFrames <= 0 && !state.collapsed) {
+                  state.failStreak += 2;
+                  if (state.failStreak >= HYSTERESIS_FRAMES) {
+                    return {
+                      failed: true,
+                      failLevel: lvl,
+                      reason: `Colapso estructural en el piso ${lvl + 1}: se retiraron dos bloques contiguos y el único bloque lateral no soporta el peso superior.`
+                    };
+                  }
+                }
+              }
+            }
+
+            let minSup = -Infinity;
+            let maxSup = Infinity;
+            if (supportingBlocks.length > 0) {
+              const coords = supportingBlocks.map(b => (b.slot - 1) * SLOT_STEP);
+              minSup = Math.min(...coords) - BLOCK_W * 0.52;
+              maxSup = Math.max(...coords) + BLOCK_W * 0.52;
+            }
+
+            let lvlX = 0;
+            let lvlZ = 0;
+            for (const b of lvlBlocks) {
+              lvlX += b.mesh.position.x;
+              lvlZ += b.mesh.position.z;
+            }
+
+            const newMass = cumMass + lvlBlocks.length;
+            if (newMass > 0) {
+              cumX = (cumX * cumMass + lvlX) / newMass;
+              cumZ = (cumZ * cumMass + lvlZ) / newMass;
+              cumMass = newMass;
+            }
+
+            const projCoord = even ? cumZ : cumX;
+            const outOfSupport =
+              supportingBlocks.length === 0 ||
+              projCoord < minSup ||
+              projCoord > maxSup;
+
+            const heightAbove = Math.max(1, (effectiveTopLvl - lvl + 1) * BLOCK_H);
+            const offsetMag = Math.hypot(cumX, cumZ);
+            const angleDeg = (Math.atan2(offsetMag, heightAbove) * 180) / Math.PI;
+
+            let supportFactor = 1.0;
+            if (supportingBlocks.length === 1) {
+              const onlySlot = supportingBlocks[0].slot;
+              supportFactor = onlySlot === 1 ? 0.55 : 0.25;
+            } else if (supportingBlocks.length === 2) {
+              supportFactor = 0.8;
+            }
+            const critDeg = Math.max(3.8, BASE_CRITICAL_DEG * supportFactor);
+
+            const supportDist = supportingBlocks.length > 0
+              ? Math.max(0, Math.max(minSup - projCoord, projCoord - maxSup))
+              : 2.5;
+            const risk = Math.max(angleDeg / critDeg, supportDist * 1.6);
+
+            if (risk > maxRisk) {
+              maxRisk = risk;
+              weakestLevel = lvl;
+              worstAngle = angleDeg;
+              worstCrit = critDeg;
+            }
+
+            if (state.warmupFrames <= 0 && !state.collapsed && lvl < topLvl) {
+              if (outOfSupport || angleDeg > critDeg) {
+                state.failStreak += 1;
+                if (state.failStreak >= HYSTERESIS_FRAMES) {
+                  return {
+                    failed: true,
+                    failLevel: lvl,
+                    reason: outOfSupport
+                      ? `Soporte geométrico insuficiente en el piso ${lvl + 1} (${supportingBlocks.length} bloque(s) de apoyo; centro de masa fuera de la base).`
+                      : `Balanceo crítico en el piso ${lvl + 1}: ${angleDeg.toFixed(1)}° supera el límite de ${critDeg.toFixed(1)}°.`
+                  };
+                }
+              }
+            }
+          }
+
+          if (state.warmupFrames <= 0 && maxRisk < 1.0) {
+            state.failStreak = Math.max(0, state.failStreak - 1);
+          }
+
+          state.weakLevel = weakestLevel;
+          state.currentAngleDeg = worstAngle;
+          state.criticalAngleDeg = worstCrit;
+          state.stabilityPct = Math.max(0, Math.min(100, Math.round((1 - Math.min(1, maxRisk * 0.85)) * 100)));
+
+          return { failed: false };
+        }
+
+        function triggerCollapse(failLevel, reason) {
+          if (state.collapsed) return;
+          state.collapsed = true;
+          state.collapseReason = reason;
+          state.selectedId = null;
+          ghostMesh.visible = false;
+          document.body.classList.remove('playing');
+          document.body.classList.remove('dock-hidden');
+
+          for (const b of blocks) {
+            if (b.removed) continue;
+            if (b.level >= failLevel) {
+              b.falling = true;
+              b.vy = -0.5;
+              b.vx = (Math.random() - 0.5) * 3.8;
+              b.vz = (Math.random() - 0.5) * 3.8;
+            }
+          }
+
+          updateHUD();
+          setTimeout(() => {
+            document.getElementById('modal-summary').textContent =
+              `Piezas colocadas: ${state.score} · Récord: ${state.best}`;
+            document.getElementById('modal-cause').textContent = reason;
+            document.getElementById('modal-gameover').classList.add('open');
+          }, 900);
+        }
+
+        function refreshBlockHighlights() {
+          for (const b of blocks) {
+            if (b.removed) continue;
+            const isSelected = b.id === state.selectedId;
+            const isWeak = b.level === state.weakLevel && state.stabilityPct < 65;
+
+            if (isSelected) {
+              b.mesh.material.emissive.setHex(0x664012);
+            } else if (isWeak) {
+              const intensity = state.stabilityPct < 35 ? 0x551414 : 0x472d0b;
+              b.mesh.material.emissive.setHex(intensity);
+            } else {
+              b.mesh.material.emissive.setHex(0x000000);
+            }
+          }
+        }
+
+        const raycaster = new THREE.Raycaster();
+        const pointer = new THREE.Vector2();
+        let dragging = false;
+        let dragStart = { x: 0, y: 0 };
+        let dragBlock = null;
+
+        function getSelectedBlock() {
+          return blocks.find(b => b.id === state.selectedId && !b.removed && !b.falling) || null;
+        }
+
+        function canPullBlock(b) {
+          if (!b || b.removed || b.falling) return false;
+          return b.level < getTopLevelIndex();
+        }
+
+        function slideSelected(delta) {
+          const b = getSelectedBlock();
+          if (!canPullBlock(b) || state.collapsed) return;
+          b.slideOffset = Math.max(-3.6, Math.min(3.6, b.slideOffset + delta));
+          syncBlockTransform(b);
+          updateHUD();
+        }
+
+        function getTargetTopPlacement() {
+          const topLvl = getTopLevelIndex();
+          const topBlocks = blocks.filter(x => !x.removed && !x.falling && x.level === topLvl);
+          const occupiedSlots = new Set(topBlocks.map(x => x.slot));
+          if (topBlocks.length >= 3 || occupiedSlots.size >= 3) {
+            return { level: topLvl + 1, occupiedSlots: new Set() };
+          }
+          return { level: topLvl, occupiedSlots };
+        }
+
+        function pickFreeTopSlot(occupiedSlots) {
+          if (!occupiedSlots.has(state.topSlotIndex)) return state.topSlotIndex;
+          for (const candidate of [1, 0, 2]) {
+            if (!occupiedSlots.has(candidate)) {
+              state.topSlotIndex = candidate;
+              return candidate;
+            }
+          }
+          return state.topSlotIndex;
+        }
+
+        function updateGhost() {
+          const b = getSelectedBlock();
+          if (!b || !canPullBlock(b) || state.collapsed) {
+            ghostMesh.visible = false;
+            document.getElementById('btn-place-top').disabled = true;
+            return;
+          }
+          const target = getTargetTopPlacement();
+          const slot = pickFreeTopSlot(target.occupiedSlots);
+          const even = target.level % 2 === 0;
+
+          ghostMesh.visible = true;
+          ghostMesh.rotation.set(0, even ? 0 : Math.PI * 0.5, 0);
+          const slotCoord = (slot - 1) * SLOT_STEP;
+          const y = TABLE_Y + target.level * BLOCK_H + BLOCK_H * 0.5;
+          ghostMesh.position.set(even ? 0 : slotCoord, y, even ? slotCoord : 0);
+          document.getElementById('btn-place-top').disabled = false;
+        }
+
+        function placeSelectedOnTop() {
+          const b = getSelectedBlock();
+          if (!b || !canPullBlock(b) || state.collapsed) return;
+
+          const target = getTargetTopPlacement();
+          const slot = pickFreeTopSlot(target.occupiedSlots);
+
+          b.level = target.level;
+          b.slot = slot;
+          b.even = target.level % 2 === 0;
+          b.slideOffset = 0;
+          b.falling = false;
+          b.vy = 0;
+          b.vx = 0;
+          b.vz = 0;
+          syncBlockTransform(b);
+          b.mesh.updateMatrixWorld(true);
+
+          state.score += 1;
+          if (state.score > state.best) {
+            state.best = state.score;
+            localStorage.setItem('jenga3d_best', String(state.best));
+          }
+
+          if (state.twoPlayers) {
+            state.turnPlayer = state.turnPlayer === 1 ? 2 : 1;
+          }
+
+          state.selectedId = null;
+          ghostMesh.visible = false;
+
+          // Recalcular estabilidad estructural de inmediato tras subir el bloque
+          state.warmupFrames = 0;
+          const evalRes = evaluateStructure();
+          if (evalRes.failed) {
+            triggerCollapse(evalRes.failLevel, evalRes.reason);
+            return;
+          }
+
+          const desiredTarget = Math.max(5.4, (target.level + 1) * BLOCK_H * 0.55);
+          camOrbit.targetY += (desiredTarget - camOrbit.targetY) * 0.65;
+          updateCamera();
+          updateHUD();
+        }
+
+        renderer.domElement.addEventListener('pointerdown', (e) => {
+          if (state.collapsed) return;
+          dragging = true;
+          dragStart = { x: e.clientX, y: e.clientY };
+          dragBlock = null;
+
+          if (state.mode === 'select') {
+            const rect = renderer.domElement.getBoundingClientRect();
+            pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            raycaster.setFromCamera(pointer, camera);
+
+            const meshes = blocks.filter(b => !b.removed && !b.falling).map(b => b.mesh);
+            const hits = raycaster.intersectObjects(meshes, false);
+            if (hits.length > 0) {
+              const hitBlock = blocks.find(b => b.mesh === hits[0].object);
+              if (hitBlock && canPullBlock(hitBlock)) {
+                state.selectedId = hitBlock.id;
+                dragBlock = hitBlock;
+                updateHUD();
+              }
+            }
+          }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          const dx = e.clientX - dragStart.x;
+          const dy = e.clientY - dragStart.y;
+
+          if (dragBlock && state.mode === 'select' && Math.abs(dx) > 4) {
+            slideSelected(dx * 0.014);
+            dragStart = { x: e.clientX, y: e.clientY };
+            return;
+          }
+
+          camOrbit.theta -= dx * 0.008;
+          camOrbit.phi = Math.max(0.32, Math.min(1.42, camOrbit.phi - dy * 0.007));
+          dragStart = { x: e.clientX, y: e.clientY };
+          updateCamera();
+        });
+
+        window.addEventListener('pointerup', () => {
+          dragging = false;
+          dragBlock = null;
+        });
+
+        renderer.domElement.addEventListener('wheel', (e) => {
+          adjustZoom(e.deltaY * 0.012);
+        }, { passive: true });
+
+        function updateHUD() {
+          document.getElementById('ui-score').textContent = state.score;
+          document.getElementById('ui-best').textContent = state.best;
+          document.getElementById('ui-turn').textContent = state.twoPlayers ? `J${state.turnPlayer}` : 'Libre';
+          document.getElementById('btn-play-mode').textContent = state.twoPlayers ? 'Modo: 2P' : 'Modo: Libre';
+
+          const bar = document.getElementById('ui-stability-bar');
+          bar.style.width = `${state.stabilityPct}%`;
+          bar.style.backgroundColor =
+            state.stabilityPct > 65 ? 'var(--ok)' :
+            state.stabilityPct > 35 ? 'var(--warn)' : 'var(--danger)';
+
+          document.getElementById('ui-stability-pct').textContent = `${state.stabilityPct}%`;
+          document.getElementById('ui-phase').textContent =
+            state.collapsed ? 'Colapsado' :
+            state.warmupFrames > 0 ? 'Asentando torre...' : 'Estabilidad estructural';
+
+          document.getElementById('ui-angle').textContent =
+            `Ángulo: ${state.currentAngleDeg.toFixed(1)}° / ${state.criticalAngleDeg.toFixed(1)}°`;
+          document.getElementById('ui-weak').textContent =
+            state.weakLevel >= 0 ? `Piso débil: ${state.weakLevel + 1}` : 'Piso débil: -';
+
+          const sel = getSelectedBlock();
+          const canSlide = Boolean(sel && canPullBlock(sel) && !state.collapsed);
+          document.getElementById('btn-pull').disabled = !canSlide;
+          document.getElementById('btn-push').disabled = !canSlide;
+          document.getElementById('btn-slot-prev').disabled = !canSlide;
+          document.getElementById('btn-slot-next').disabled = !canSlide;
+
+          document.getElementById('ui-status').textContent = sel
+            ? `Bloque piso ${sel.level + 1} · Jala/empuja hasta sacar la pieza y súbela a la cima`
+            : 'Arrastra el fondo para girar · Toca un bloque (no de la fila superior)';
+
+          updateGhost();
+          refreshBlockHighlights();
+        }
+
+        document.getElementById('btn-mode-select').addEventListener('click', () => {
+          state.mode = 'select';
+          document.getElementById('btn-mode-select').classList.add('active');
+          document.getElementById('btn-mode-cam').classList.remove('active');
+        });
+
+        document.getElementById('btn-mode-cam').addEventListener('click', () => {
+          state.mode = 'camera';
+          document.getElementById('btn-mode-cam').classList.add('active');
+          document.getElementById('btn-mode-select').classList.remove('active');
+        });
+
+        // Botón superior para mostrar u ocultar los botones inferiores (incluido el zoom)
+        const toggleDockBtn = document.getElementById('btn-toggle-dock');
+        toggleDockBtn.addEventListener('click', () => {
+          state.dockVisible = !state.dockVisible;
+          document.body.classList.toggle('dock-hidden', !state.dockVisible);
+          toggleDockBtn.classList.toggle('active', state.dockVisible);
+          toggleDockBtn.textContent = state.dockVisible ? 'Controles: ON' : 'Controles: OFF';
+        });
+
+        document.getElementById('btn-play-mode').addEventListener('click', () => {
+          state.twoPlayers = !state.twoPlayers;
+          state.turnPlayer = 1;
+          updateHUD();
+        });
+
+        document.getElementById('btn-pull').addEventListener('click', () => slideSelected(-0.42));
+        document.getElementById('btn-push').addEventListener('click', () => slideSelected(0.42));
+        document.getElementById('btn-slot-prev').addEventListener('click', () => {
+          state.topSlotIndex = (state.topSlotIndex + 2) % 3;
+          updateGhost();
+        });
+        document.getElementById('btn-slot-next').addEventListener('click', () => {
+          state.topSlotIndex = (state.topSlotIndex + 1) % 3;
+          updateGhost();
+        });
+        document.getElementById('btn-place-top').addEventListener('click', placeSelectedOnTop);
+
+        // Zoom en la barra inferior
+        document.getElementById('btn-zoom-in').addEventListener('click', () => adjustZoom(-2.0));
+        document.getElementById('btn-zoom-out').addEventListener('click', () => adjustZoom(2.0));
+
+        function restartGame() {
+          document.getElementById('modal-gameover').classList.remove('open');
+          buildTower();
+        }
+        document.getElementById('btn-reset').addEventListener('click', restartGame);
+        document.getElementById('btn-modal-restart').addEventListener('click', restartGame);
+
+        window.addEventListener('resize', () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        let lastTime = performance.now();
+        function animate(now) {
+          requestAnimationFrame(animate);
+          const dt = Math.min((now - lastTime) / 1000, 0.05);
+          lastTime = now;
+
+          if (state.warmupFrames > 0) {
+            state.warmupFrames -= 1;
+          }
+
+          if (!state.collapsed) {
+            const evalRes = evaluateStructure();
+            if (evalRes.failed) {
+              triggerCollapse(evalRes.failLevel, evalRes.reason);
+            }
+            updateHUD();
+          } else {
+            for (const b of blocks) {
+              if (!b.falling) continue;
+              b.vy -= GRAVITY * dt;
+              b.mesh.position.y += b.vy * dt;
+              b.mesh.position.x += b.vx * dt;
+              b.mesh.position.z += b.vz * dt;
+              b.mesh.rotation.x += b.rx * 8;
+              b.mesh.rotation.z += b.rz * 8;
+
+              const floorY = TABLE_Y + BLOCK_H * 0.5;
+              if (b.mesh.position.y < floorY) {
+                b.mesh.position.y = floorY;
+                b.vy = Math.abs(b.vy) * 0.25;
+                b.vx *= 0.72;
+                b.vz *= 0.72;
+              }
+            }
+          }
+
+          renderer.render(scene, camera);
+        }
+
+        buildTower();
+        requestAnimationFrame(animate);
+      }
+
+      tryLoad(0);
+    })();
+  </script>
+</body>
+</html>
